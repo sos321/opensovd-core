@@ -30,6 +30,11 @@ pub struct Cli {
     #[cfg(feature = "mock")]
     #[arg(long)]
     pub mock: bool,
+
+    /// Like `--mock`, but more like a complete car.
+    #[cfg(feature = "mock")]
+    #[arg(long)]
+    pub mock_car: bool,
 }
 
 /// The examples for the options this build has.

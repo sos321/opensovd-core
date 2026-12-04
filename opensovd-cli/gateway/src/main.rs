@@ -11,7 +11,7 @@ use std::time::Duration;
 use clap::Parser;
 use opensovd_core::Topology;
 #[cfg(feature = "mock")]
-use opensovd_mocks::create_mock_topology;
+use opensovd_mocks::{create_car_topology, create_mock_topology};
 use opensovd_server::Server;
 use serde::Serialize;
 use tokio::sync::oneshot;
@@ -163,7 +163,10 @@ async fn configure_topology<Vendor, Layer>(
     cli: &cli::Cli,
 ) -> opensovd_server::ServerBuilder<Vendor, Layer> {
     #[cfg(feature = "mock")]
-    let topology = if cli.mock {
+    let topology = if cli.mock_car {
+        tracing::info!(target: TARGET, "Mock car topology enabled");
+        create_car_topology().await
+    } else if cli.mock {
         tracing::info!(target: TARGET, "Mock topology enabled");
         create_mock_topology().await
     } else {

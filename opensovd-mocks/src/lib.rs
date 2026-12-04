@@ -256,3 +256,131 @@ pub async fn create_mock_topology() -> Topology {
     }
     topology
 }
+
+/// Creates a more realistic topology of a car: transmission, brakes, tyres, body,
+/// climate, airbag, instrument cluster and ADAS ECUs with sensor data and apps
+///
+/// # Panics
+///
+/// Panics if constant data values cannot be serialized (should not happen with valid literals).
+#[must_use]
+#[expect(clippy::too_many_lines, clippy::type_complexity, clippy::unwrap_used)]
+pub async fn create_car_topology() -> Topology {
+    // (component id, name, area, [(data id, name, value)])
+    #[rustfmt::skip]
+    let ecus: &[(&str, &str, &str, &[(&str, &str, f64)])] = &[
+        ("tcu", "Transmission Control Unit", "powertrain", &[
+            ("gear", "Selected Gear", 4.0), ("oil_temperature", "Oil Temperature [°C]", 92.0),
+            ("input_shaft_speed", "Input Shaft Speed [rpm]", 2150.0),
+            ("output_shaft_speed", "Output Shaft Speed [rpm]", 1980.0)]),
+        ("abs", "ABS / ESC Controller", "chassis", &[
+            ("wheel_speed_fl", "Wheel Speed Front Left [km/h]", 52.1),
+            ("wheel_speed_fr", "Wheel Speed Front Right [km/h]", 52.3),
+            ("wheel_speed_rl", "Wheel Speed Rear Left [km/h]", 51.9),
+            ("wheel_speed_rr", "Wheel Speed Rear Right [km/h]", 52.0),
+            ("brake_pressure", "Brake Pressure [bar]", 0.0), ("yaw_rate", "Yaw Rate [°/s]", 0.4),
+            ("steering_angle", "Steering Angle [°]", -2.5)]),
+        ("tpms", "Tyre Pressure Monitoring", "chassis", &[
+            ("tire_pressure_fl", "Tyre Pressure Front Left [bar]", 2.4),
+            ("tire_pressure_fr", "Tyre Pressure Front Right [bar]", 2.4),
+            ("tire_pressure_rl", "Tyre Pressure Rear Left [bar]", 2.3),
+            ("tire_pressure_rr", "Tyre Pressure Rear Right [bar]", 2.4),
+            ("tire_temperature", "Tyre Temperature [°C]", 31.0)]),
+        ("bcm", "Body Control Module", "body", &[
+            ("doors_open", "Open Doors", 0.0), ("central_lock", "Central Lock (1 = locked)", 1.0),
+            ("headlight_state", "Headlight State", 1.0), ("wiper_speed", "Wiper Speed", 0.0),
+            ("ambient_temperature", "Ambient Temperature [°C]", 7.5)]),
+        ("hvac", "Climate Control", "body", &[
+            ("cabin_temperature", "Cabin Temperature [°C]", 21.5),
+            ("target_temperature", "Target Temperature [°C]", 22.0), ("fan_speed", "Fan Speed", 2.0),
+            ("compressor_load", "A/C Compressor Load [%]", 35.0),
+            ("refrigerant_pressure", "Refrigerant Pressure [bar]", 11.5)]),
+        ("airbag", "Airbag Control Unit", "body", &[
+            ("crash_event_count", "Stored Crash Events", 0.0),
+            ("driver_belt_buckled", "Driver Belt Buckled", 1.0),
+            ("passenger_occupied", "Passenger Seat Occupied", 0.0)]),
+        ("cluster", "Instrument Cluster", "body", &[
+            ("vehicle_speed", "Vehicle Speed [km/h]", 52.0), ("engine_rpm", "Engine Speed [rpm]", 2150.0),
+            ("fuel_level", "Fuel Level [%]", 63.5), ("odometer", "Odometer [km]", 48213.4)]),
+        ("adas", "ADAS Camera and Radar", "adas", &[
+            ("lane_offset", "Lane Offset [m]", 0.12),
+            ("front_object_distance", "Front Object Distance [m]", 45.0),
+            ("front_object_speed", "Front Object Speed [km/h]", 48.0),
+            ("acc_set_speed", "ACC Set Speed [km/h]", 100.0)]),
+    ];
+
+    let topology = create_mock_topology().await;
+    {
+        let mut t = topology.write().await;
+        for &(id, name, area, sensors) in ecus {
+            let mut data = DataProviderBuilder::new()
+                .read_data(
+                    "sw.version",
+                    "Software Version",
+                    &DataCategory::IdentData,
+                    Constant::new("1.0.0").unwrap(),
+                )
+                .read_data(
+                    "hw.sn",
+                    "Hardware Serial Number",
+                    &DataCategory::IdentData,
+                    Constant::new(format!("{}-HW-001", id.to_uppercase())).unwrap(),
+                );
+            for &(data_id, data_name, value) in sensors {
+                data = data
+                    .read_data(
+                        data_id,
+                        data_name,
+                        &DataCategory::CurrentData,
+                        Constant::new(value).unwrap(),
+                    )
+                    .tags(["sensor"]);
+            }
+            t.add_component(
+                Component::new(id, name)
+                    .with_area_id(area)
+                    .with_data_provider(data.build().unwrap()),
+            );
+        }
+        for (id, name) in [
+            ("chassis", "Chassis Domain"),
+            ("body", "Body Domain"),
+            ("adas", "ADAS Domain"),
+        ] {
+            t.add_area(Area::new(id, name).with_tags(vec!["domain".to_string()]));
+        }
+        for (id, name, host, area) in [
+            ("traction_control", "Traction Control", "abs", "chassis"),
+            (
+                "climate_control",
+                "Climate Control Application",
+                "hvac",
+                "body",
+            ),
+            ("lane_keeping", "Lane Keeping Assist", "adas", "adas"),
+        ] {
+            let data = DataProviderBuilder::new()
+                .read_data(
+                    "app.version",
+                    "Application Version",
+                    &DataCategory::IdentData,
+                    Constant::new("1.0.0").unwrap(),
+                )
+                .read_data(
+                    "app.status",
+                    "Application Status",
+                    &DataCategory::CurrentData,
+                    Constant::new("running").unwrap(),
+                )
+                .build()
+                .unwrap();
+            t.add_app(
+                App::new(id, name)
+                    .with_component_id(host)
+                    .with_area_id(area)
+                    .with_data_provider(data),
+            );
+        }
+    }
+    topology
+}
