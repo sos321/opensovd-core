@@ -28,7 +28,7 @@ pub struct Cli {
 
     /// Enable mock entities for testing and development.
     #[cfg(feature = "mock")]
-    #[arg(long)]
+    #[arg(long, env = "SOVD_MOCK")]
     pub mock: bool,
 
     /// Like `--mock`, but more like a complete car.
@@ -61,8 +61,26 @@ Examples:
         #[cfg(feature = "mdns")]
         "
   # Announce via mDNS on the diagnostic port
-  opensovd-gateway --url http://0.0.0.0:7690/sovd --mdns ABC123456789 --mdns-interface eth1
+  opensovd-gateway --url http://0.0.0.0:7690/sovd --mdns-id ABC123456789 --mdns-interface eth1
 ",
     ]
     .concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+
+    use clap::CommandFactory;
+
+    use super::Cli;
+
+    #[test]
+    fn every_option_has_an_env_var_named_after_it() {
+        for arg in Cli::command().get_arguments() {
+            let long = arg.get_long().unwrap();
+            let env = format!("SOVD_{}", long.to_uppercase().replace('-', "_"));
+            assert_eq!(arg.get_env(), Some(OsStr::new(&env)), "--{long}");
+        }
+    }
 }
